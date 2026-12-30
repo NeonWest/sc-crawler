@@ -2149,19 +2149,22 @@ def test_azure_vm_retirement_dates_from_the_compute_resources():
     "states, retiring",
     [
         (["End of Life"], True),
+        # documented, but not seen in the API yet
+        (["Retired"], True),
         (["Current"], False),
         (["Extended"], False),
         # set only in some of the locations
         (["End of Life", None], True),
         (["Extended", None], False),
         # differs by location, in any order
+        (["End of Life", "Retired"], True),
         (["End of Life", "Extended"], False),
         (["Extended", "End of Life"], False),
         # never set: the date is the only signal
         ([None], True),
     ],
 )
-def test_azure_vm_retirement_dates_only_of_end_of_life_sizes(states, retiring):
+def test_azure_vm_retirement_dates_only_of_retiring_sizes(states, retiring):
     # one resource per location
     resources = [
         _vm("Standard_D16ps_v7", RetirementDateUtc="11/17/2036", LifecycleState=state)

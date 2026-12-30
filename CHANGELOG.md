@@ -117,8 +117,9 @@ Fixes:
   `Standard_D16ps_v7`, `Standard_NC4as_T4_v3` and `Standard_NV36ads_A10_v5`)
   are `ACTIVE` without a `retirement_date` (was `PLANNED_FOR_RETIREMENT`), as the
   retirement date of the Resource SKUs API is used only for the types in the
-  `End of Life` lifecycle state. The `retirement_date` of the HBv2 series (e.g.
-  `Standard_HB120rs_v2`) is May 31, 2027, as announced (was May 31, 2028) (#233)
+  `End of Life` or `Retired` lifecycle state. The `retirement_date` of the HBv2
+  series (e.g. `Standard_HB120rs_v2`) is May 31, 2027, as announced (was May 31,
+  2028) (#233)
 
 Maintenance:
 

@@ -699,8 +699,8 @@ def _vm_retirement_dates() -> dict[str, date]:
     placeholder, meaning no retirement date, is skipped, as are the sizes without date.
 
     Sizes without an announced retirement can have a date as well, so the dates are
-    kept only if the `LifecycleState` capability is `End of Life` in all locations
-    where it is set (not `Current` or `Extended`):
+    kept only if the `LifecycleState` capability is `End of Life` or `Retired` in all
+    locations where it is set (not `Current` or `Extended`):
     <https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/lifecycle/lifecycle-overview>
     """
     dates = {}
@@ -726,7 +726,7 @@ def _vm_retirement_dates() -> dict[str, date]:
     return {
         size: retired_on
         for size, retired_on in dates.items()
-        if states[size] <= {"End of Life"}
+        if states[size] <= {"End of Life", "Retired"}
     }
 
 
