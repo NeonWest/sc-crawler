@@ -272,12 +272,13 @@ class Vendor(VendorBase, table=True):
 
         Needed for the records that the vendor stopped returning before their
         retirement date: `set_table_rows_inactive` keeps their status, so these would
-        stay `PLANNED_FOR_RETIREMENT` (so orderable) forever. Records still returned by
-        the vendor get their status from the vendor module afterwards.
+        be shown as still orderable forever. Records still returned by the vendor get
+        their status from the vendor module afterwards.
 
-        Records with a `name` matching a rule with `retired_after_retirement_date=False`
-        in the `_<VENDOR>_RETIREMENT_RULES` of the vendor module are kept as-is, e.g. the
-        previous generation `oci` shapes, which can still be ordered after that date.
+        Records with a `name` whose first matching rule in the
+        `_<VENDOR>_RETIREMENT_RULES` of the vendor module has
+        `retired_after_retirement_date=False` are kept as-is, e.g. the previous
+        generation `oci` shapes, which can still be ordered after that date.
         """
         # circular import, as vendor_helpers needs the tables
         from .vendor_helpers import matching_retirement_rule
