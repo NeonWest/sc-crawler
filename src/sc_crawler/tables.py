@@ -240,8 +240,8 @@ class Vendor(VendorBase, table=True):
         just like the `PLANNED_FOR_RETIREMENT` and `RETIRED` servers and databases,
         so that these keep their status and retirement date when no longer returned
         by the vendor. The only exception is that `PLANNED_FOR_RETIREMENT` records
-        are set to `RETIRED` from their retirement date (inclusive), see
-        `_retire_planned_rows`. Records still returned by the vendor get their
+        are set to `RETIRED` from their retirement date (inclusive), unless known to
+        be still orderable after that. Records still returned by the vendor get their
         status from the vendor module afterwards.
 
         Examples:
@@ -270,11 +270,17 @@ class Vendor(VendorBase, table=True):
     def _retire_planned_rows(self, model, *args) -> None:
         """Set the `PLANNED_FOR_RETIREMENT` records to `RETIRED` from their retirement date.
 
+        Needed for the records that the vendor stopped returning before their
+        retirement date: `set_table_rows_inactive` keeps their status, so these would
+        stay `PLANNED_FOR_RETIREMENT` (so orderable) forever. Records still returned by
+        the vendor get their status from the vendor module afterwards.
+
         Records with a `name` matching a rule with `retired_after_retirement_date=False`
-        in the `_<VENDOR>_RETIREMENT_RULES` of the vendor module are kept as-is.
+        in the `_<VENDOR>_RETIREMENT_RULES` of the vendor module are kept as-is, e.g. the
+        previous generation `oci` shapes, which can still be ordered after that date.
         """
         # circular import, as vendor_helpers needs the tables
-        from .vendor_helpers import orderable_after_retirement_date
+        from .vendor_helpers import matching_retirement_rule
 
         filters = [
             model.vendor_id == self.vendor_id,
@@ -289,9 +295,11 @@ class Vendor(VendorBase, table=True):
         for variable, value in vars(self._get_methods()).items():
             if variable.endswith("_RETIREMENT_RULES"):
                 rules.extend(value)
-        retired = [
-            name for name in names if not orderable_after_retirement_date(name, rules)
-        ]
+        retired = []
+        for name in names:
+            rule = matching_retirement_rule(name, rules)
+            if rule is None or rule.retired_after_retirement_date:
+                retired.append(name)
         self.session.exec(
             update(model)
             .where(*filters, model.name.in_(retired))

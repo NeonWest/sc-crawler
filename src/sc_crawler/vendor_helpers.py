@@ -106,14 +106,6 @@ def status_from_rules(name: str, rules: Collection[RetirementRule]) -> Status:
     return status_from_retirement_date(rule.retirement_date)
 
 
-def orderable_after_retirement_date(
-    name: str, rules: Collection[RetirementRule]
-) -> bool:
-    """If the first rule fully matching the SKU `name` has `retired_after_retirement_date=False`."""
-    rule = matching_retirement_rule(name, rules)
-    return rule is not None and not rule.retired_after_retirement_date
-
-
 def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[dict]:
     """Fetch servers of a region/zone.
 
