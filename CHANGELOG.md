@@ -1,5 +1,17 @@
 ## v0.13.x (DEVELOPMENT)
 
+Breaking changes:
+
+- `alicloud`: the series of the databases is the edition, as in the "Series"
+  column of the Alibaba Cloud docs: `Basic`, `High-availability` or `Cluster`
+  (was the start of the instance type, e.g. `pg.x4` of `pg.x4.large.2c`: use
+  the database name to group by it). Databases that the API no longer returns
+  keep their earlier series (#230)
+- `gcp`: the series of the TPU machine types is their TPU version, as the
+  Google docs group them: e.g. `v5e` (was `ct5lp`), `v6e` (was `ct6e`) and
+  `v7x` (was `tpu7x`); empty for `tpu7`, which no doc lists. The earlier value
+  is the prefix of the server name (#230)
+
 New features:
 
 - `Inspector`: LLM benchmark scores are also loaded from the per-model
@@ -16,9 +28,10 @@ New features:
   `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
   catalogue is not available
 - `PLANNED_FOR_RETIREMENT` and `RETIRED` statuses are also valid for the
-  `region` and `zone` tables, not only for servers and databases. Only
-  `gcp` sets them yet. `PLANNED_FOR_RETIREMENT` regions and zones no longer
-  returned by the vendor are `INACTIVE` (#225)
+  `region` and `zone` tables, not only for servers and databases. `gcp` sets
+  both, `alicloud` and `vultr` only set regions to `RETIRED` yet.
+  `PLANNED_FOR_RETIREMENT` regions and zones no longer returned by the vendor
+  are `INACTIVE` (#225)
 
 Improvements:
 
@@ -56,6 +69,13 @@ Improvements:
   active storage, traffic and IPv4 prices. The regions our tenancy is not
   subscribed to (`INACTIVE`) keep these prices, as the price list is the same
   in all regions (#225)
+- `aws`: the `Server.retirement_date` column of the RETIRED server types without
+  a date: `f1.*` and `p3.*` December 20, 2025, `g3.*` and `g3s.*` October 31,
+  2025, `g4ad.*` September 1, 2026 (start of the launch restrictions), and `a1.*`
+  December 6, 2026, the day of their last spot price, as AWS has not documented
+  their end of sale (#228)
+- `upcloud`: the `Server.retirement_date` column of the RETIRED Developer,
+  General Purpose, High CPU and High Memory plans is April 16, 2026 (#228)
 - `azure`, `gcp`: the task rules (`block_reasons`) allow benchmarking all
   managed databases that support single-node deployment, and the cheaper tasks
   and `pgbench_postgres_ro_durable` on their underlying servers, despite the
@@ -148,6 +168,43 @@ Fixes:
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
+- `pull`: `PLANNED_FOR_RETIREMENT` servers and databases no longer returned by
+  the vendor are `RETIRED` from their `retirement_date` (stayed
+  `PLANNED_FOR_RETIREMENT` forever), except for the ones known to be still
+  orderable after that date, e.g. the previous generation `oci` shapes (#233)
+- `azure`: 158 server types without an announced retirement (e.g.
+  `Standard_D16ps_v7`, `Standard_NC4as_T4_v3` and `Standard_NV36ads_A10_v5`)
+  are `ACTIVE` without a `retirement_date` (was `PLANNED_FOR_RETIREMENT`), as the
+  retirement date of the Resource SKUs API is used only for the types in the
+  `End of Life` or `Retired` lifecycle state. The `retirement_date` of the HBv2
+  series (e.g. `Standard_HB120rs_v2`) is May 31, 2027, as announced (was May 31,
+  2028) (#233)
+- `gcp`: the `a4x-maxgpu-4g-metal` server is in the `a4x-max` series (A4X Max
+  in the Google docs, was `a4x`) (#230)
+- `aws`: the series of the high memory and Trn2 servers follow the AWS product
+  pages: the U7i servers are in one `u7i` series (was e.g. `u7i-12tb` and
+  `u7in-16tb`), the older High Memory (U-1) ones in `u-1` (was e.g. `u-6tb1`),
+  and `trn2u.48xlarge` is in `trn2` (was `trn2u`). Servers that the API no
+  longer returns keep their earlier series (#230)
+
+Database migrations:
+
+- Updated the comments of the `family` and `series` columns of the `server`,
+  `server_scd`, `database` and `database_scd` tables (PostgreSQL only, SQLite
+  has no column comments). No rows are changed (#230)
+
+Maintenance:
+
+- The package documentation is only published on
+  [docs.sparecores.com/crawler](https://docs.sparecores.com/crawler): the
+  MkDocs site (sparecores.github.io/sc-crawler) is no longer updated. The
+  `mkdocs` extra is replaced by the `docs` extra with the dependencies of
+  `scripts/gen_md_docs.py` only (#232)
+- Refactored the retirement date rules of the vendor modules: the
+  `_<VENDOR>_RETIREMENT_RULES` tables list `RetirementRule` objects (were
+  regex and date pairs). Their `retired_after_retirement_date` field is `False`
+  for server types still orderable after the date, e.g. the previous generation
+  `oci` shapes, which stay `PLANNED_FOR_RETIREMENT` (#233)
 
 Maintenance:
 

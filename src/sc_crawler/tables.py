@@ -1,6 +1,7 @@
 """Table definitions for vendors, regions, zones, and other cloud resources."""
 
 import logging
+from datetime import UTC, datetime
 from importlib import import_module
 from types import ModuleType
 from typing import Callable, Dict, List, Optional
@@ -48,14 +49,14 @@ from .table_bases import (
 )
 from .table_fields import (
     Allocation,
-    CpuAllocation,  # noqa: F401 imported for mkdocstrings
-    CpuArchitecture,  # noqa: F401 imported for mkdocstrings
+    CpuAllocation,  # noqa: F401 imported for the docs
+    CpuArchitecture,  # noqa: F401 imported for the docs
     HashableDict,
-    PriceUnit,  # noqa: F401 imported for mkdocstrings
+    PriceUnit,  # noqa: F401 imported for the docs
     ResourceType,
     Status,
-    StorageType,  # noqa: F401 imported for mkdocstrings
-    TrafficDirection,  # noqa: F401 imported for mkdocstrings
+    StorageType,  # noqa: F401 imported for the docs
+    TrafficDirection,  # noqa: F401 imported for the docs
 )
 from .utils import table_name_to_model
 
@@ -238,14 +239,25 @@ class Vendor(VendorBase, table=True):
         Records marked as [ARCHIVED][sc_crawler.table_fields.Status] are kept as-is,
         just like the `RETIRED` servers, databases, regions and zones, and the
         `PLANNED_FOR_RETIREMENT` servers and databases, so that these keep their
-        status (and retirement date) when no longer returned by the vendor.
-        `PLANNED_FOR_RETIREMENT` regions and zones are not kept, as they would be
-        considered orderable forever, with new zones and prices added to them.
+        status (and retirement date) when no longer returned by the vendor. There
+        are two exceptions:
+
+        - `PLANNED_FOR_RETIREMENT` servers and databases are set to `RETIRED` from
+          their retirement date (inclusive), unless known to be still orderable
+          after that.
+        - `PLANNED_FOR_RETIREMENT` regions and zones are set to `INACTIVE`, as they
+          would be considered orderable forever, with new zones and prices added to
+          them.
+
+        Records still returned by the vendor get their status from the vendor module
+        afterwards.
 
         Examples:
             >>> aws.set_table_rows_inactive(ServerPrice, ServerPrice.price < 10)  # doctest: +SKIP
         """
         if self.session:
+            if hasattr(model, "retirement_date"):
+                self._retire_planned_rows(model, *args)
             kept = [Status.ARCHIVED, Status.RETIRED]
             if model not in (Region, Zone):
                 kept.append(Status.PLANNED_FOR_RETIREMENT)
@@ -257,6 +269,46 @@ class Vendor(VendorBase, table=True):
             for arg in args:
                 query = query.where(arg)
             self.session.exec(query.values(status=Status.INACTIVE))
+
+    def _retire_planned_rows(self, model, *args) -> None:
+        """Set the `PLANNED_FOR_RETIREMENT` records to `RETIRED` from their retirement date.
+
+        Needed for the records that the vendor stopped returning before their
+        retirement date: `set_table_rows_inactive` keeps their status, so these would
+        be shown as still orderable forever. Records still returned by the vendor get
+        their status from the vendor module afterwards.
+
+        Records with a `name` whose first matching rule in the
+        `_<VENDOR>_RETIREMENT_RULES` of the vendor module has
+        `retired_after_retirement_date=False` are kept as-is, e.g. the previous
+        generation `oci` shapes, which can still be ordered after that date.
+        """
+        # circular import, as vendor_helpers needs the tables
+        from .vendor_helpers import matching_retirement_rule
+
+        filters = [
+            model.vendor_id == self.vendor_id,
+            model.status == Status.PLANNED_FOR_RETIREMENT,
+            model.retirement_date <= datetime.now(UTC).date(),
+            *args,
+        ]
+        names = self.session.exec(select(model.name).where(*filters)).all()
+        if not names:
+            return
+        rules = []
+        for variable, value in vars(self._get_methods()).items():
+            if variable.endswith("_RETIREMENT_RULES"):
+                rules.extend(value)
+        retired = []
+        for name in names:
+            rule = matching_retirement_rule(name, rules)
+            if rule is None or rule.retired_after_retirement_date:
+                retired.append(name)
+        self.session.exec(
+            update(model)
+            .where(*filters, model.name.in_(retired))
+            .values(status=Status.RETIRED)
+        )
 
     def set_table_rows_active(self, model: str, *args) -> None:
         """Set this vendor's records to [ACTIVE][sc_crawler.table_fields.Status] in a table.

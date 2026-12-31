@@ -1,20 +1,24 @@
+import re
 from datetime import UTC, date, datetime, timedelta
-from re import compile as recompile
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 
+from sc_crawler.insert import insert_items
 from sc_crawler.table_fields import (
+    CpuAllocation,
+    CpuArchitecture,
     DatabaseHaLevel,
     DatabaseHaStrategy,
     Disk,
     Status,
     StorageType,
 )
-from sc_crawler.tables import Country, Database, Region, Server, Zone
+from sc_crawler.tables import Country, Database, Region, Server, Vendor, Zone
 from sc_crawler.vendor_helpers import (
+    RetirementRule,
     bootable_storage_ids,
     disk_speed_totals,
     orderable_regions,
@@ -123,22 +127,6 @@ def test_set_table_rows_inactive_keeps_retired_but_not_retiring_regions(table):
     }
 
 
-@pytest.mark.parametrize("table", [Server, Database])
-def test_set_table_rows_inactive_keeps_retiring_servers_and_databases(table):
-    session = Mock()
-    vendor = vendors.hcloud.model_copy()
-    vendor.session = session
-    vendor.set_table_rows_inactive(table)
-    query = session.exec.call_args.args[0]
-    params = query.compile().params.values()
-    kept = next(value for value in params if isinstance(value, list))
-    assert set(kept) == {
-        Status.ARCHIVED,
-        Status.RETIRED,
-        Status.PLANNED_FOR_RETIREMENT,
-    }
-
-
 def test_retiring_region_is_not_orderable_when_no_longer_returned():
     """Two pulls: the vendor drops one of the two retiring regions."""
     statuses = dict.fromkeys(["fsn1", "nbg1"], Status.PLANNED_FOR_RETIREMENT)
@@ -157,6 +145,126 @@ def test_retiring_region_is_not_orderable_when_no_longer_returned():
         vendor.inventory_regions()
         session.expire_all()
         assert [region.region_id for region in orderable_regions(vendor)] == ["nbg1"]
+
+
+def _retirement_row(model, row_id, status, retirement_date, vendor_id="hcloud"):
+    row = {
+        "vendor_id": vendor_id,
+        "name": row_id,
+        "api_reference": row_id,
+        "display_name": row_id,
+        "description": row_id,
+        "status": status,
+        "retirement_date": retirement_date,
+    }
+    if model is Database:
+        return row | {"database_id": row_id}
+    return row | {
+        "server_id": row_id,
+        "vcpus": 1,
+        "memory_amount": 1024,
+        "cpu_allocation": CpuAllocation.SHARED,
+        "cpu_architecture": CpuArchitecture.X86_64,
+    }
+
+
+@pytest.mark.parametrize("model", [Server, Database])
+def test_set_table_rows_inactive_retires_planned_rows_from_their_date(model):
+    today = datetime.now(UTC).date()
+    past = today - timedelta(days=1)
+    # not tomorrow, so that the test also passes when run at midnight
+    future = today + timedelta(days=2)
+    planned = Status.PLANNED_FOR_RETIREMENT
+    rows = {
+        "planned-past": (planned, past),
+        "planned-today": (planned, today),
+        "planned-future": (planned, future),
+        "planned-no-date": (planned, None),
+        "planned-filtered": (planned, past),
+        "planned-rule": (planned, past),
+        "retired": (Status.RETIRED, past),
+        "archived": (Status.ARCHIVED, past),
+        "active": (Status.ACTIVE, None),
+    }
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    # mocked rules, so that the vendor SDK is not needed
+    rules = (RetirementRule(re.compile("planned-rule"), past),)
+    methods = SimpleNamespace(_HCLOUD_RETIREMENT_RULES=rules)
+    mocked_rules = patch.object(Vendor, "_get_methods", return_value=methods)
+    with Session(engine) as session, mocked_rules:
+        vendor = session.merge(vendors.hcloud.model_copy())
+        session.merge(vendors.aws.model_copy())
+        for row_id, (status, retirement_date) in rows.items():
+            session.add(
+                model(**_retirement_row(model, row_id, status, retirement_date))
+            )
+        session.add(model(**_retirement_row(model, "other", planned, past, "aws")))
+        session.commit()
+        vendor.session = session
+        vendor.set_table_rows_inactive(model, model.name != "planned-filtered")
+        result = {
+            name: (status, retirement_date)
+            for name, status, retirement_date in session.exec(
+                select(model.name, model.status, model.retirement_date)
+            ).all()
+        }
+    assert result == rows | {
+        "planned-past": (Status.RETIRED, past),
+        "planned-today": (Status.RETIRED, today),
+        "planned-rule": (Status.RETIRED, past),
+        "active": (Status.INACTIVE, None),
+        # another vendor
+        "other": (planned, past),
+    }
+
+
+@pytest.mark.parametrize("model", [Server, Database])
+def test_planned_rows_past_their_date_stay_planned_if_returned_by_the_vendor(model):
+    past = datetime.now(UTC).date() - timedelta(days=1)
+    rows = [
+        _retirement_row(model, name, Status.PLANNED_FOR_RETIREMENT, past)
+        for name in ("returned", "gone")
+    ]
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    # no rules, so that the vendor SDK is not needed
+    no_rules = patch.object(Vendor, "_get_methods", return_value=SimpleNamespace())
+    with Session(engine) as session, no_rules:
+        vendor = session.merge(vendors.hcloud.model_copy())
+        session.add_all([model(**row) for row in rows])
+        session.commit()
+        vendor.session = session
+        vendor.progress_tracker = MagicMock()
+        vendor.set_table_rows_inactive(model)
+        insert_items(model, rows[:1], vendor)
+        result = dict(session.exec(select(model.name, model.status)).all())
+    assert result == {
+        "returned": Status.PLANNED_FOR_RETIREMENT,
+        "gone": Status.RETIRED,
+    }
+
+
+def test_set_table_rows_inactive_keeps_planned_rows_orderable_after_their_date():
+    pytest.importorskip("oci")
+    past = date(2022, 2, 28)
+    planned = Status.PLANNED_FOR_RETIREMENT
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        vendor = session.merge(vendors.oci.model_copy())
+        # the last one matches no rule with retired_after_retirement_date=False
+        for name in ("VM.Standard2.1", "VM.Standard.E3.Flex.1-16", "VM.DenseIO2.8"):
+            session.add(Server(**_retirement_row(Server, name, planned, past, "oci")))
+        session.commit()
+        vendor.session = session
+        vendor.set_table_rows_inactive(Server)
+        result = dict(session.exec(select(Server.name, Server.status)).all())
+    assert result == {
+        "VM.Standard2.1": planned,
+        "VM.Standard.E3.Flex.1-16": planned,
+        "VM.DenseIO2.8": Status.RETIRED,
+    }
 
 
 def test_alicloud_stock_categories_match_status_orderability():
@@ -331,9 +439,14 @@ def test_bootable_storage_ids_keep_the_compatible_order():
 def test_region_status_from_rules():
     today = datetime.now(UTC).date()
     rules = (
-        (recompile(r"cn-nanjing"), date(2026, 7, 15)),
-        (recompile(r"cn-today"), today),
-        (recompile(r"cn-future"), today + timedelta(days=30)),
+        RetirementRule(re.compile(r"cn-nanjing"), date(2026, 7, 15)),
+        RetirementRule(re.compile(r"cn-today"), today),
+        RetirementRule(re.compile(r"cn-future"), today + timedelta(days=30)),
+        RetirementRule(
+            re.compile(r"cn-past-orderable"),
+            date(2026, 7, 15),
+            retired_after_retirement_date=False,
+        ),
     )
     assert region_status_from_rules("cn-nanjing", rules) == Status.RETIRED
     # RETIRED from the retirement date
@@ -351,6 +464,13 @@ def test_region_status_from_rules():
     )
     # not accessible to us: INACTIVE until the retirement date
     assert region_status_from_rules("cn-future", rules, Status.INACTIVE) == (
+        Status.INACTIVE
+    )
+    # still orderable after the retirement date
+    assert region_status_from_rules("cn-past-orderable", rules) == (
+        Status.PLANNED_FOR_RETIREMENT
+    )
+    assert region_status_from_rules("cn-past-orderable", rules, Status.INACTIVE) == (
         Status.INACTIVE
     )
     # the pattern has to match the full region id

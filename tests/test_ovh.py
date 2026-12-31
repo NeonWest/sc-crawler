@@ -19,6 +19,7 @@ from sc_crawler.table_fields import (
     Status,
     StorageType,
 )
+from sc_crawler.vendor_helpers import RetirementRule
 from sc_crawler.vendors._ovh import (
     _client,
     _get_catalog,
@@ -1496,7 +1497,7 @@ def test_inventory_regions_status_from_region_retirement_rules():
     from datetime import date
     from re import compile as recompile
 
-    rules = ((recompile(r"EU-WEST-PAR"), date(2000, 1, 1)),)
+    rules = (RetirementRule(recompile(r"EU-WEST-PAR"), date(2000, 1, 1)),)
     with patch("sc_crawler.vendors._ovh._OVH_REGION_RETIREMENT_RULES", rules):
         result = inventory_regions(Mock(vendor_id="ovh"))
     assert {item["region_id"]: item["status"] for item in result} == {

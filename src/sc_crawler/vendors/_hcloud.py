@@ -21,6 +21,7 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..vendor_helpers import (
+    RetirementRule,
     orderable_regions,
     region_status_from_rules,
     retirement_date_from_rules,
@@ -333,12 +334,16 @@ def _hcloud_server_retirement_date(server, status: Status) -> date | None:
 # before the per-location deprecation dates were stored. As in
 # `_hcloud_server_retirement_date`, the day after the last day the type could be
 # ordered, from the API changelog: https://docs.hetzner.cloud/changelog
-# Rule format: (compiled regex on the type name, retirement date).
+# Rule format: RetirementRule(compiled regex on the type name, retirement date).
 _HCLOUD_RETIREMENT_RULES = (
-    (recompile(r"^ccx[1-5]1$"), date(2023, 7, 18)),  # Intel dedicated vCPU
-    (recompile(r"^ccx[1-6]2$"), date(2023, 9, 27)),  # AMD dedicated vCPU gen1
-    (recompile(r"^cx[1-5]1$"), date(2024, 9, 6)),  # Intel shared vCPU gen1
-    (recompile(r"^cx[2-5]2$"), date(2026, 1, 1)),  # Intel shared vCPU gen2
+    # Intel dedicated vCPU
+    RetirementRule(recompile(r"^ccx[1-5]1$"), date(2023, 7, 18)),
+    # AMD dedicated vCPU gen1
+    RetirementRule(recompile(r"^ccx[1-6]2$"), date(2023, 9, 27)),
+    # Intel shared vCPU gen1
+    RetirementRule(recompile(r"^cx[1-5]1$"), date(2024, 9, 6)),
+    # Intel shared vCPU gen2
+    RetirementRule(recompile(r"^cx[2-5]2$"), date(2026, 1, 1)),
 )
 
 
@@ -376,7 +381,7 @@ def inventory_compliance_frameworks(vendor):
 
 # Region retirement dates published only in docs or announcements (e.g. found
 # by the monthly vendor audit), with the source URL next to each rule.
-# Rule format: (compiled regex on the region id, retirement date).
+# Rule format: RetirementRule(compiled regex on the region id, retirement date).
 _HCLOUD_REGION_RETIREMENT_RULES = ()
 
 

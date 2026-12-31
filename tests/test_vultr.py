@@ -13,6 +13,7 @@ from sc_crawler.table_fields import (
     Status,
     StorageType,
 )
+from sc_crawler.vendor_helpers import RetirementRule
 from sc_crawler.vendors._vultr import (
     _database_description,
     _database_family,
@@ -475,7 +476,7 @@ def test_inventory_regions_status_from_region_retirement_rules():
             "continent": "North America",
         },
     ]
-    rules = ((recompile(r"ewr"), date(2999, 1, 1)),)
+    rules = (RetirementRule(recompile(r"ewr"), date(2999, 1, 1)),)
     with (
         patch("sc_crawler.vendors._vultr._get_regions", return_value=regions),
         patch("sc_crawler.vendors._vultr._VULTR_REGION_RETIREMENT_RULES", rules),

@@ -51,6 +51,7 @@ from ..utils import (
     scmodels_to_dict,
 )
 from ..vendor_helpers import (
+    RetirementRule,
     bootable_storage_ids,
     orderable_regions,
     parallel_fetch_servers,
@@ -359,15 +360,36 @@ def _price_list_server_ids() -> Tuple[set[str], set[str]]:
     return priced, reserved
 
 
-# Documented end of sale dates of EC2 instance types, used as the retirement
-# date of the RETIRED ones. There is no such field in the APIs, and the
-# previous generation types are listed without dates:
+# End of sale dates of EC2 instance types (documented, except where a rule says
+# otherwise), stored as the retirement date of the RETIRED ones only: the status
+# comes from the EC2 offerings and the price list, not from these dates. There is
+# no such field in the APIs, and the previous generation types are listed without
+# dates:
 # https://docs.aws.amazon.com/ec2/latest/instancetypes/pg.html
-# Rule format: (compiled regex on the instance type, retirement date).
+# Rule format: RetirementRule(compiled regex on the instance type, retirement date).
 _AWS_EC2_RETIREMENT_RULES = (
     # https://docs.aws.amazon.com/ec2/latest/instancetypes/instance-types.html
     # https://docs.aws.amazon.com/ec2/latest/instancetypes/doc-history.html
-    (re.compile(r"^u-(9|12|18|24)tb1\..*$"), date(2025, 6, 20)),
+    RetirementRule(re.compile(r"^u-(9|12|18|24)tb1\..*$"), date(2025, 6, 20)),
+    # AWS notice quoted on re:Post: "We are retiring the P3 instances and you need
+    # to migrate your usage by December 20, 2025":
+    # https://repost.aws/questions/QU7NI7vi4-RGaHn33Mwrr_ig
+    RetirementRule(re.compile(r"^p3\..*$"), date(2025, 12, 20)),
+    # "We are retiring the F1 instances on December 20, 2025":
+    # https://github.com/aws/aws-fpga/blob/8b9e1c61f12e55d8934821498b8bfdf5de666be2/README.md
+    RetirementRule(re.compile(r"^f1\..*$"), date(2025, 12, 20)),
+    # AWS end of life notice, "Amazon will retire EC2 G3 by October 31, 2025",
+    # copied in https://github.com/SummitRoute/aws_breaking_changes/issues/114
+    RetirementRule(re.compile(r"^g3s?\..*$"), date(2025, 10, 31)),
+    # start of the launch restrictions, AWS support answer quoted on re:Post:
+    # "G4ad instance family has indeed been marked for retirement. The launch
+    # restrictions came into effect on Sep 1, 2026, and the final discontinuation
+    # date is Aug 31, 2027": https://repost.aws/questions/QU-Y6iEgEMQce-s64i5vSbMg
+    RetirementRule(re.compile(r"^g4ad\..*$"), date(2026, 9, 1)),
+    # not documented by AWS: the last a1 price in the spot price history was on
+    # 2026-12-06, and on 2026-12-14 no region offered a1 or had a spot price for
+    # it (34 regions checked, me-south-1 did not answer)
+    RetirementRule(re.compile(r"^a1\..*$"), date(2026, 12, 6)),
 )
 
 # Documented end of support dates of the RDS DB instance classes, or the start
@@ -375,10 +397,10 @@ _AWS_EC2_RETIREMENT_RULES = (
 # without an end of support date, used as the retirement date of the RETIRED
 # ones. Rows of PostgreSQL only:
 # https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.Types.html
-# Rule format: (compiled regex on the DB instance class, retirement date).
+# Rule format: RetirementRule(compiled regex on the DB instance class, retirement date).
 _AWS_RDS_RETIREMENT_RULES = (
-    (re.compile(r"^db\.(m3|r3)\..*$"), date(2023, 2, 1)),
-    (re.compile(r"^db\.(m4|r4|t2)\..*$"), date(2024, 12, 31)),
+    RetirementRule(re.compile(r"^db\.(m3|r3)\..*$"), date(2023, 2, 1)),
+    RetirementRule(re.compile(r"^db\.(m4|r4|t2)\..*$"), date(2024, 12, 31)),
 )
 
 
@@ -1511,16 +1533,16 @@ def _get_gpus_of_instance_type(instance_type):
 # `instanceFamilyCategory` of the Pricing API (see `_server_series_categories`), which
 # is the main source. As of 2026-10-30 these are the series missing from the Linux,
 # shared tenancy, on-demand EC2 products (25,326 products in all regions): the Mac
-# instances, which only run on Dedicated Hosts, and a few UltraServer / high memory
-# types. Categories as on the docs page:
+# instances, which only run on Dedicated Hosts, and the p6e-gb200 UltraServer type
+# (u7inh-32tb and trn2u are in the u7i and trn2 series, see `_instance_series`).
+# Categories as on the docs page:
 # https://docs.aws.amazon.com/ec2/latest/instancetypes/instance-types.html
 _SERIES_FAMILY = {
     "General Purpose": (
         "mac-m3ultra mac-m4 mac-m4max mac-m4pro mac1 mac2 mac2-m1ultra mac2-m2 "
         "mac2-m2pro"
     ),
-    "Memory Optimized": "u7inh-32tb",
-    "Accelerated Computing": "p6e-gb200 trn2u",
+    "Accelerated Computing": "p6e-gb200",
 }
 _SERIES_TO_FAMILY = {
     series: family
@@ -1530,8 +1552,25 @@ _SERIES_TO_FAMILY = {
 
 
 def _instance_series(instance_type: str) -> str:
-    """Instance type series, e.g. c5 for c5.large."""
-    return instance_type.split(".")[0]
+    """Instance type series, e.g. c5 for c5.large.
+
+    The part before the dot, except for the types that AWS lists on the page of
+    another series: the U7i high memory types (e.g. u7i-12tb.224xlarge,
+    u7in-16tb.224xlarge and u7inh-32tb.480xlarge) are all u7i, the older High
+    Memory (U-1) types (e.g. u-6tb1.112xlarge) are u-1, and the Trn2 UltraServer
+    type trn2u.48xlarge is trn2.
+    https://aws.amazon.com/ec2/instance-types/u7i/
+    https://aws.amazon.com/ec2/instance-types/high-memory/
+    https://aws.amazon.com/ec2/instance-types/trn2/
+    """
+    series = instance_type.split(".")[0]
+    if series.startswith("u7i"):
+        return "u7i"
+    if series.startswith("u-"):
+        return "u-1"
+    if series == "trn2u":
+        return "trn2"
+    return series
 
 
 @cache
@@ -2101,7 +2140,7 @@ def inventory_compliance_frameworks(vendor):
 
 # Region retirement dates published only in docs or announcements (e.g. found
 # by the monthly vendor audit), with the source URL next to each rule.
-# Rule format: (compiled regex on the region id, retirement date).
+# Rule format: RetirementRule(compiled regex on the region id, retirement date).
 _AWS_REGION_RETIREMENT_RULES = ()
 
 

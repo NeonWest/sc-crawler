@@ -1,6 +1,7 @@
 """Helpers shared by the vendor modules of [sc_crawler.vendors][], e.g. fetching the servers of all regions in parallel."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from itertools import chain, repeat
 from re import Pattern
@@ -36,19 +37,44 @@ def server_status_from_availability_categories(
     return Status.best(mapped)
 
 
-def retirement_date_from_rules(
-    name: str, rules: Collection[tuple[Pattern, date]]
-) -> Optional[date]:
-    """Retirement date of the first `(pattern, date)` rule fully matching `name`.
+@dataclass(frozen=True)
+class RetirementRule:
+    """Vendor-documented retirement date of the SKUs or regions fully matching a pattern.
 
-    The rules are the vendor-documented retirement dates, e.g.
-    `_AZURE_RETIREMENT_RULES` on SKU names or `_AZURE_REGION_RETIREMENT_RULES`
-    on region ids. Returns `None` if no rule matches.
+    Listed in the `_<VENDOR>_RETIREMENT_RULES` (SKUs) and
+    `_<VENDOR>_REGION_RETIREMENT_RULES` (regions) of the vendor modules.
     """
-    for pattern, retirement_date in rules:
-        if pattern.fullmatch(name):
-            return retirement_date
+
+    pattern: Pattern
+    """Compiled regex on the SKU name or region id."""
+    retirement_date: date
+    """End of support if published, else end of sale."""
+    retired_after_retirement_date: bool = True
+    """Set to `False` if the SKUs can still be ordered after the date (e.g. at OCI).
+
+    Such SKUs stay `PLANNED_FOR_RETIREMENT` after the date, both in
+    [status_from_rules][sc_crawler.vendor_helpers.status_from_rules] and when no
+    longer returned by the vendor. It has no effect on the status set by the
+    vendor modules from other signals.
+    """
+
+
+def matching_retirement_rule(
+    name: str, rules: Collection[RetirementRule]
+) -> Optional[RetirementRule]:
+    """First rule fully matching the SKU `name`, or `None` if no rule matches."""
+    for rule in rules:
+        if rule.pattern.fullmatch(name):
+            return rule
     return None
+
+
+def retirement_date_from_rules(
+    name: str, rules: Collection[RetirementRule]
+) -> Optional[date]:
+    """Retirement date of the first rule fully matching the SKU `name`, or `None`."""
+    rule = matching_retirement_rule(name, rules)
+    return rule.retirement_date if rule else None
 
 
 def status_from_retirement_date(
@@ -66,24 +92,39 @@ def status_from_retirement_date(
     return Status.PLANNED_FOR_RETIREMENT
 
 
+def status_from_rules(name: str, rules: Collection[RetirementRule]) -> Status:
+    """Server/Database status from the first rule fully matching the SKU `name`.
+
+    The same as [status_from_retirement_date][sc_crawler.vendor_helpers.status_from_retirement_date]
+    of the rule's date, except that rules with `retired_after_retirement_date=False`
+    stay `PLANNED_FOR_RETIREMENT` after the date. `ACTIVE` if no rule matches.
+    """
+    rule = matching_retirement_rule(name, rules)
+    if rule is None:
+        return Status.ACTIVE
+    if not rule.retired_after_retirement_date:
+        return Status.PLANNED_FOR_RETIREMENT
+    return status_from_retirement_date(rule.retirement_date)
+
+
 def region_status_from_rules(
     region_id: str,
-    rules: Collection[tuple[Pattern, date]],
+    rules: Collection[RetirementRule],
     default: Status = Status.ACTIVE,
 ) -> Status:
     """Region status from the vendor-documented region retirement rules.
 
     `PLANNED_FOR_RETIREMENT` before the retirement date, `RETIRED` from it, and
     `default` (e.g. the status from the API) if no rule matches the region id.
+    Rules with `retired_after_retirement_date=False` stay `PLANNED_FOR_RETIREMENT`.
 
     Regions not accessible to us (`INACTIVE` by default, e.g. not subscribed OCI
-    regions) stay `INACTIVE` until the retirement date, as `PLANNED_FOR_RETIREMENT`
-    ones are considered orderable, so their zones and servers would be looked up.
+    regions) stay `INACTIVE` instead of `PLANNED_FOR_RETIREMENT`, as the
+    latter are considered orderable, so their zones and servers would be looked up.
     """
-    retirement_date = retirement_date_from_rules(region_id, rules)
-    if retirement_date is None:
+    if matching_retirement_rule(region_id, rules) is None:
         return default
-    status = status_from_retirement_date(retirement_date)
+    status = status_from_rules(region_id, rules)
     if status == Status.PLANNED_FOR_RETIREMENT and default == Status.INACTIVE:
         return default
     return status

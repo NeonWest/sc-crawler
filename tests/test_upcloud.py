@@ -1,3 +1,4 @@
+from datetime import date
 from unittest.mock import Mock, patch
 
 import pytest
@@ -13,6 +14,7 @@ from sc_crawler.table_fields import (
     StorageType,
 )
 from sc_crawler.utils import _GIB_TO_GB
+from sc_crawler.vendor_helpers import RetirementRule
 from sc_crawler.vendors._upcloud import (
     _parse_gpu_model,
     _server_family,
@@ -118,6 +120,36 @@ def test_upcloud_inventory_servers_maps_plans():
     assert [disk.size for disk in rows[0]["storages"]] == [27]
     # the OS disk is on the plan's tier or a slower one
     assert rows[0]["bootable_storage_ids"] == ["maxiops", "standard", "hdd"]
+
+
+@pytest.mark.parametrize(
+    ("current_offering", "status", "retirement_date"),
+    [
+        ("no", Status.RETIRED, date(2026, 4, 16)),
+        # the date is set only on RETIRED plans
+        ("yes", Status.ACTIVE, None),
+    ],
+)
+def test_upcloud_inventory_servers_retirement_date(
+    current_offering, status, retirement_date
+):
+    server = {
+        "name": "2xCPU-4GB",
+        "core_number": 2,
+        "memory_amount": 4096,
+        "storage_size": 80,
+        "storage_tier": "maxiops",
+        "public_traffic_out": 4096,
+        "current_offering": current_offering,
+        "family": "general_purpose",
+    }
+    with patch(
+        "sc_crawler.vendors._upcloud._get_server_plans",
+        return_value={"plans": {"plan": [server]}},
+    ):
+        rows = inventory_servers(Mock(vendor_id="upcloud"))
+    assert rows[0]["status"] == status
+    assert rows[0]["retirement_date"] == retirement_date
 
 
 def test_upcloud_inventory_servers_without_plan_disk():
@@ -1059,7 +1091,7 @@ def test_inventory_regions_status_from_region_retirement_rules():
             ]
         }
     }
-    rules = ((recompile(r"au-syd1"), date(2000, 1, 1)),)
+    rules = (RetirementRule(recompile(r"au-syd1"), date(2000, 1, 1)),)
     with (
         patch("sc_crawler.vendors._upcloud._get_zones", return_value=zones),
         patch("sc_crawler.vendors._upcloud._UPCLOUD_REGION_RETIREMENT_RULES", rules),

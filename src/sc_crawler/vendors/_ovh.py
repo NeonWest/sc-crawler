@@ -1023,7 +1023,7 @@ def inventory_compliance_frameworks(vendor):
 
 # Region retirement dates published only in docs or announcements (e.g. found
 # by the monthly vendor audit), with the source URL next to each rule.
-# Rule format: (compiled regex on the region id, retirement date).
+# Rule format: RetirementRule(compiled regex on the region id, retirement date).
 _OVH_REGION_RETIREMENT_RULES = ()
 
 

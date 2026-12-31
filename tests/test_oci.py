@@ -23,7 +23,10 @@ from sc_crawler.table_fields import (  # noqa: E402
     StorageType,
     TrafficDirection,
 )
-from sc_crawler.vendor_helpers import retirement_date_from_rules  # noqa: E402
+from sc_crawler.vendor_helpers import (  # noqa: E402
+    RetirementRule,
+    retirement_date_from_rules,
+)
 from sc_crawler.vendors import _oci  # noqa: E402
 from sc_crawler.vendors._oci import (  # noqa: E402
     _OCI_RETIREMENT_RULES,
@@ -637,6 +640,22 @@ def test_shape_servers_always_free_is_inactive():
     (server,) = _shape_servers(MICRO, Mock(vendor_id="oci"))
     assert server["status"] == Status.INACTIVE
     assert server["cpu_allocation"] == CpuAllocation.BURSTABLE
+
+
+@pytest.mark.parametrize(
+    "name, status, retirement_date",
+    [
+        # still orderable, so not RETIRED despite the past date
+        ("VM.Standard2.1", Status.PLANNED_FOR_RETIREMENT, date(2022, 2, 28)),
+        ("VM.Standard.E2.4", Status.PLANNED_FOR_RETIREMENT, date(2021, 2, 8)),
+        ("BM.Standard.E3.128", Status.PLANNED_FOR_RETIREMENT, date(2022, 3, 31)),
+        ("BM.Standard.E4.128", Status.ACTIVE, None),
+    ],
+)
+def test_shape_servers_previous_generation_status(name, status, retirement_date):
+    (server,) = _shape_servers(_fixed_shape(name, 1, 16), Mock(vendor_id="oci"))
+    assert server["status"] == status
+    assert server["retirement_date"] == retirement_date
 
 
 def test_inventory_regions_status_from_subscriptions():
@@ -1260,9 +1279,9 @@ def test_inventory_regions_status_from_region_retirement_rules():
     from re import compile as recompile
 
     rules = (
-        (recompile(r"eu-frankfurt-1"), date(2999, 1, 1)),
-        (recompile(r"ap-tokyo-1"), date(2000, 1, 1)),
-        (recompile(r"sa-saopaulo-1"), date(2999, 1, 1)),
+        RetirementRule(recompile(r"eu-frankfurt-1"), date(2999, 1, 1)),
+        RetirementRule(recompile(r"ap-tokyo-1"), date(2000, 1, 1)),
+        RetirementRule(recompile(r"sa-saopaulo-1"), date(2999, 1, 1)),
     )
     with (
         patch.object(

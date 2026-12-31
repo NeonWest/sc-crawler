@@ -80,8 +80,10 @@ class Status(str, Enum):
     - `PLANNED_FOR_RETIREMENT` and `RETIRED` are only valid for Server,
       Database, Region and Zone, and are set only from explicit vendor
       signals. These are kept by `pull` when the record is no longer returned
-      by the vendor, except for `PLANNED_FOR_RETIREMENT` regions and zones,
-      which are set to `INACTIVE`, not to be considered orderable. `RETIRED`
+      by the vendor, except that `PLANNED_FOR_RETIREMENT` servers and
+      databases become `RETIRED` from the retirement date (unless known to be
+      still orderable after that), and `PLANNED_FOR_RETIREMENT` regions and
+      zones become `INACTIVE`, not to be considered orderable. `RETIRED`
       follows the vendor's own terms, which usually but not always mean end
       of sale: e.g. OCI still offers many shapes it retired years ago.
     - `ARCHIVED` is valid for all tables. It is set only from the

@@ -81,6 +81,7 @@ from ..tables import (
 )
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, jsoned_hash
 from ..vendor_helpers import (
+    RetirementRule,
     get_region_by_id,
     orderable_regions,
     region_status_from_rules,
@@ -1532,17 +1533,19 @@ def _category_spelling(category: str) -> str:
 # the s6, n4, mn4, xn4 and e4 families applies only to the China regions
 # (https://www.alibabacloud.com/notice/ecs20230927), so these are not listed.
 # https://www.alibabacloud.com/help/en/ecs/user-guide/retired-instance-types
-# Rule format: (compiled regex on the instance type, retirement date).
+# Rule format: RetirementRule(compiled regex on the instance type, retirement date).
 _ALICLOUD_RETIREMENT_RULES = (
     # https://www.alibabacloud.com/en/notice/product_change_notification_of_termination_and_migration_of_some_gpu_cloud_server_specifications_6e0
-    (
+    RetirementRule(
         recompile(
             r"^ecs\.(ga1|gn4|vgn5i|gn5t|ebmgi6s|sgn6ia|vgn6ia|sgn6i-vws|vgn6i|vgn6i-vws)\..*$"
         ),
         date(2026, 10, 1),
     ),
     # https://www.alibabacloud.com/en/notice/product_changeinstance_offline_announcement_for_ecsebmc48xlarge_and_ecsebmhfg52xlarge_6cc
-    (recompile(r"^ecs\.(ebmc4\.8xlarge|ebmhfg5\.2xlarge)$"), date(2026, 9, 15)),
+    RetirementRule(
+        recompile(r"^ecs\.(ebmc4\.8xlarge|ebmhfg5\.2xlarge)$"), date(2026, 9, 15)
+    ),
 )
 
 # The API returns no `InstanceCategory` for these retired families, so the category
@@ -1922,7 +1925,7 @@ def inventory_compliance_frameworks(vendor):
 
 # Region retirement dates published only in docs or announcements (e.g. found
 # by the monthly vendor audit), with the source URL next to each rule.
-# Rule format: (compiled regex on the region id, retirement date).
+# Rule format: RetirementRule(compiled regex on the region id, retirement date).
 _ALICLOUD_REGION_RETIREMENT_RULES = ()
 
 
@@ -3919,8 +3922,10 @@ def inventory_databases(vendor):
                         + f" ({', '.join(filter(None, description_parts))})"
                     ),
                     "family": family,
-                    # e.g. pg.x4 of pg.x4.large.2c
-                    "series": ".".join(class_code.split(".")[:2]),
+                    # the docs list the edition in their "Series" column (e.g.
+                    # High-availability series), pg.x4 of pg.x4.large.2c is not one
+                    # https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/primary-apsaradb-rds-for-postgresql-instance-types
+                    "series": edition["name"].removesuffix(" Edition"),
                     # the underlying ECS instance type is not disclosed, neither by
                     # ListClasses, DescribeClassDetails nor DescribeAvailableClasses
                     "server_id": None,

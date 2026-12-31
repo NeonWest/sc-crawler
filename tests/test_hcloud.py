@@ -7,6 +7,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from sc_crawler import tables
 from sc_crawler.table_fields import Status
+from sc_crawler.vendor_helpers import RetirementRule
 from sc_crawler.vendors import hcloud
 from sc_crawler.vendors._hcloud import (
     _hcloud_location_status,
@@ -400,7 +401,7 @@ def test_hcloud_inventory_regions_status_from_region_retirement_rules():
         location("fsn1", "Falkenstein", "DE"),
         location("ash", "Ashburn, VA", "US"),
     ]
-    rules = ((recompile(r"fsn1"), date(2999, 1, 1)),)
+    rules = (RetirementRule(recompile(r"fsn1"), date(2999, 1, 1)),)
     with (
         patch("sc_crawler.vendors._hcloud._get_locations", return_value=locations),
         patch("sc_crawler.vendors._hcloud._HCLOUD_REGION_RETIREMENT_RULES", rules),

@@ -24,7 +24,10 @@ from sc_crawler.table_fields import (
     StorageType,
 )
 from sc_crawler.utils import _GIB_TO_GB
-from sc_crawler.vendor_helpers import server_status_from_availability_categories
+from sc_crawler.vendor_helpers import (
+    RetirementRule,
+    server_status_from_availability_categories,
+)
 from sc_crawler.vendors._alicloud import (
     _ALICLOUD_STATUS_CATEGORY_TO_SERVER_LIFECYCLE,
     _ALICLOUD_STATUS_CATEGORY_TO_SERVER_STATUS,
@@ -1342,7 +1345,8 @@ def test_alicloud_inventory_databases_maps_editions_and_lifecycle():
     basic = rows["pg.n2.2c.1m"]
     assert basic["status"] == Status.ACTIVE
     assert basic["family"] == "General Purpose"
-    assert basic["series"] == "pg.n2"
+    # the series is the edition, as in the "Series" column of the docs
+    assert basic["series"] == "Basic"
     assert basic["vcpus"] == 2
     assert basic["memory_amount"] == 4096
     assert basic["description"] == (
@@ -1380,6 +1384,7 @@ def test_alicloud_inventory_databases_maps_editions_and_lifecycle():
 
     ha = rows["pg.x4.large.2c"]
     assert ha["family"] == "Dedicated"
+    assert ha["series"] == "High-availability"
     assert ha["vcpus"] == 4
     assert ha["memory_amount"] == 16384
     assert ha["ha"] == [DatabaseHaLevel.MULTI_ZONE, DatabaseHaLevel.SINGLE_ZONE]
@@ -1394,6 +1399,7 @@ def test_alicloud_inventory_databases_maps_editions_and_lifecycle():
     assert rows["pg.n2.2c.2m"]["sla"] == 99.95
 
     cluster = rows["pg.x2e.medium.xc"]
+    assert cluster["series"] == "Cluster"
     assert cluster["ha_strategy"] == [DatabaseHaStrategy.READABLE_CLUSTER]
     assert cluster["max_read_replicas"] == 8
     assert cluster["description"] == (
@@ -2722,7 +2728,7 @@ def test_alicloud_inventory_regions_status_from_region_retirement_rules():
         {"RegionId": "eu-central-1", "LocalName": "Germany (Frankfurt)"},
         {"RegionId": "ap-southeast-1", "LocalName": "Singapore"},
     ]
-    rules = ((recompile(r"eu-central-1"), date(2999, 1, 1)),)
+    rules = (RetirementRule(recompile(r"eu-central-1"), date(2999, 1, 1)),)
     with (
         patch("sc_crawler.vendors._alicloud._get_regions", return_value=regions),
         patch("sc_crawler.vendors._alicloud._ALICLOUD_REGION_RETIREMENT_RULES", rules),
