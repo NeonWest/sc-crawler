@@ -484,7 +484,32 @@ def test_inventory_regions_status_from_region_retirement_rules():
     assert {item["region_id"]: item["status"] for item in items} == {
         "ams": Status.ACTIVE,
         "ewr": Status.PLANNED_FOR_RETIREMENT,
+        # not returned by the API
+        "cmh": Status.RETIRED,
+        "msp": Status.RETIRED,
+        "stl": Status.RETIRED,
     }
+
+
+def test_inventory_regions_retired_region_returned_again():
+    from sc_crawler.vendors._vultr import inventory_regions
+
+    regions = [{"id": "cmh", "city": "Ohio", "country": "US"}]
+    with patch("sc_crawler.vendors._vultr._get_regions", return_value=regions):
+        items = inventory_regions(Mock(vendor_id="vultr"))
+    assert [(item["region_id"], item["status"]) for item in items] == [
+        ("cmh", Status.ACTIVE),
+        ("msp", Status.RETIRED),
+        ("stl", Status.RETIRED),
+    ]
+
+
+def test_inventory_regions_empty_response():
+    """The stored regions would be set to INACTIVE if any region was returned."""
+    from sc_crawler.vendors._vultr import inventory_regions
+
+    with patch("sc_crawler.vendors._vultr._get_regions", return_value=[]):
+        assert inventory_regions(Mock(vendor_id="vultr")) == []
 
 
 @pytest.mark.parametrize(

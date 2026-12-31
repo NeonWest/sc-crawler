@@ -2386,7 +2386,7 @@ def test_alicloud_storage_price_tries_other_zones_of_the_same_class():
     assert [call.kwargs["zone_id"] for call in fetch.call_args_list] == ["a", "b"]
 
 
-def test_alicloud_inventory_regions_skips_closed_down():
+def test_alicloud_inventory_regions_retires_closed_down():
     regions = [
         {"RegionId": "eu-central-1", "LocalName": "Germany (Frankfurt)"},
         {
@@ -2396,7 +2396,10 @@ def test_alicloud_inventory_regions_skips_closed_down():
     ]
     with patch("sc_crawler.vendors._alicloud._get_regions", return_value=regions):
         items = inventory_regions(Mock(vendor_id="alicloud"))
-    assert [item["region_id"] for item in items] == ["eu-central-1"]
+    assert {item["region_id"]: item["status"] for item in items} == {
+        "eu-central-1": Status.ACTIVE,
+        "cn-nanjing": Status.RETIRED,
+    }
 
 
 def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():

@@ -84,12 +84,10 @@ _AZURE_REGIONS_WITH_DUMMY_ZONE = [
     "malaysiawest",
 ]
 
-# Regions dropped from the inventory, with their zones: closed by the vendor,
-# or excluded on purpose by the vendor module.
+# Regions dropped from the inventory, with their zones: added by mistake, or
+# excluded on purpose by the vendor module. Regions closed by their vendor are not
+# listed here, as those are set to `RETIRED` by the vendor module.
 _DROPPED_REGIONS = {
-    # https://www.alibabacloud.com/help/en/auto-scaling/developer-reference/api-ess-2022-02-22-endpoint
-    ("alicloud", "cn-fuzhou"): "Closed down by Alibaba Cloud.",
-    ("alicloud", "cn-nanjing"): "Closed down by Alibaba Cloud.",
     # returned by the API for one day only, no public docs
     ("alicloud", "cn-hangzhou-acdr-ut-3"): "Not a public region.",
     # skipped in `_azure.inventory_regions`, and not listed at
@@ -101,11 +99,6 @@ _DROPPED_REGIONS = {
     ("ovh", "AP-SOUTHEAST-SYD"): "Storage-only region, excluded from the inventory.",
     ("ovh", "CA-EAST-TOR"): "Storage-only region, excluded from the inventory.",
     ("ovh", "RBX-ARCHIVE"): "Storage-only region, excluded from the inventory.",
-    # no longer returned by the regions API, nor listed on
-    # https://www.vultr.com/features/datacenter-regions/
-    ("vultr", "cmh"): "Not offered anymore by Vultr.",
-    ("vultr", "msp"): "Not offered anymore by Vultr.",
-    ("vultr", "stl"): "Not offered anymore by Vultr.",
 }
 
 archive_rules: List[ArchiveRule] = [

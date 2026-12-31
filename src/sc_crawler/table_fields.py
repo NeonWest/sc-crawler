@@ -90,8 +90,8 @@ class Status(str, Enum):
       updated afterwards. It is our decision on the identity of a record,
       not a vendor lifecycle signal: retired records are `RETIRED`, and
       records no longer returned by a vendor are `INACTIVE`, unless a rule
-      drops them for good (e.g. a region closed by the vendor or excluded
-      from the inventory).
+      drops them for good (e.g. a region added by mistake or excluded from
+      the inventory).
     """
 
     ACTIVE = "active"

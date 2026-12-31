@@ -91,13 +91,14 @@ Fixes:
   `indonesiacentral`, `japanwest` and `malaysiawest`) is `ARCHIVED` with its
   prices, instead of `INACTIVE`, with the real zones (`1`, `2` and `3`) as its
   successors (#225)
-- `alicloud`, `azure`, `ovh`, `vultr`: regions closed or no longer offered by
-  the vendor (`alicloud`: `cn-fuzhou`, `cn-nanjing` and the non-public
-  `cn-hangzhou-acdr-ut-3`; `vultr`: `cmh`, `msp` and `stl`) or excluded from
-  the inventory (`azure`: `brazilus`, `eastusstg` and `southcentralusstg`;
-  `ovh`: the storage-only `AP-SOUTHEAST-SYD`, `CA-EAST-TOR` and
-  `RBX-ARCHIVE`) are `ARCHIVED` with their zones and prices, instead of
-  `INACTIVE` (#225)
+- `alicloud`, `vultr`: regions closed by the vendor (`alicloud`: `cn-fuzhou`
+  and `cn-nanjing`; `vultr`: `cmh`, `msp` and `stl`) are `RETIRED`, and their
+  zones and prices are `INACTIVE` (#225)
+- `alicloud`, `azure`, `ovh`: regions added by mistake (`alicloud`: the
+  non-public `cn-hangzhou-acdr-ut-3`) or excluded from the inventory (`azure`:
+  `brazilus`, `eastusstg` and `southcentralusstg`; `ovh`: the storage-only
+  `AP-SOUTHEAST-SYD`, `CA-EAST-TOR` and `RBX-ARCHIVE`) are `ARCHIVED` with
+  their zones and prices, instead of `INACTIVE` (#225)
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
   locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the

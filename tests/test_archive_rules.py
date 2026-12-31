@@ -247,8 +247,6 @@ def test_initial_archive_rules():
             for zone in "123"
         ]
     for vendor_id, region_id in [
-        ("alicloud", "cn-fuzhou"),
-        ("alicloud", "cn-nanjing"),
         ("alicloud", "cn-hangzhou-acdr-ut-3"),
         ("azure", "brazilus"),
         ("azure", "eastusstg"),
@@ -256,11 +254,17 @@ def test_initial_archive_rules():
         ("ovh", "AP-SOUTHEAST-SYD"),
         ("ovh", "CA-EAST-TOR"),
         ("ovh", "RBX-ARCHIVE"),
+    ]:
+        assert rules[("region", region_id, vendor_id)] == {}
+    # closed by the vendor: RETIRED instead of ARCHIVED
+    for vendor_id, region_id in [
+        ("alicloud", "cn-fuzhou"),
+        ("alicloud", "cn-nanjing"),
         ("vultr", "cmh"),
         ("vultr", "msp"),
         ("vultr", "stl"),
     ]:
-        assert rules[("region", region_id, vendor_id)] == {}
+        assert ("region", region_id, vendor_id) not in rules
 
 
 @pytest.mark.parametrize(
@@ -1025,7 +1029,7 @@ def test_unmatched_archive_rules():
         _seed(target_session, Status.ARCHIVED)
         sessions = [source_session, target_session]
         messages = ArchiveRule.find_unmatched(sessions, ["region", "benchmark"])
-        assert len(messages) == 22
+        assert len(messages) == 17
         assert all(m.startswith("Archive rule region ") for m in messages)
         # regions 3-7 and their successors are in neither database
         hcloud_messages = [m for m in messages if "'hcloud'" in m]
@@ -1035,7 +1039,7 @@ def test_unmatched_archive_rules():
         assert sum(m.endswith("for its successor.") for m in hcloud_messages) == 5
         # the dropped regions are in neither database, and have no successor
         dropped_messages = [m for m in messages if "'hcloud'" not in m]
-        assert len(dropped_messages) == 12
+        assert len(dropped_messages) == 7
         assert all(m.endswith("for its match.") for m in dropped_messages)
 
         # the renamed GCP machine types and their successors are in neither database
@@ -1049,8 +1053,8 @@ def test_unmatched_archive_rules():
         assert len(azure_zone_messages) == 42
         assert sum(m.endswith("for its match.") for m in azure_zone_messages) == 21
         assert sum(m.endswith("for its successor.") for m in azure_zone_messages) == 21
-        assert len(ArchiveRule.find_unmatched(sessions)) == 86
-        assert len(ArchiveRule.find_unmatched([source_session])) == 92
+        assert len(ArchiveRule.find_unmatched(sessions)) == 81
+        assert len(ArchiveRule.find_unmatched([source_session])) == 87
 
         rules = [
             ArchiveRule(
@@ -1090,9 +1094,9 @@ def test_sync_reports_unmatched_archive_rules(tmp_path, monkeypatch):
         ],
     )
     assert result.exit_code == 0, result.output
-    # hcloud regions 3-7 and their successors, and the 12 dropped regions,
+    # hcloud regions 3-7 and their successors, and the 7 dropped regions,
     # but not the rules of other tables
-    assert len(warnings) == 22
+    assert len(warnings) == 17
     assert all(w.startswith("Archive rule region ") for w in warnings)
 
 

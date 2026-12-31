@@ -803,12 +803,35 @@ def inventory_compliance_frameworks(vendor):
 # Rule format: (compiled regex on the region id, retirement date).
 _VULTR_REGION_RETIREMENT_RULES = ()
 
+# Regions closed without a published date, in the format of the API: no longer
+# returned by the regions API, nor listed (checked in Dec 2026) on
+# https://www.vultr.com/features/datacenter-regions/
+_VULTR_RETIRED_REGIONS = [
+    {"id": "cmh", "city": "Ohio", "country": "US"},
+    {"id": "msp", "city": "Minneapolis", "country": "US"},
+    {"id": "stl", "city": "St. Louis", "country": "US"},
+]
+
 
 def inventory_regions(vendor):
-    """List all regions from Vultr API."""
+    """List all regions from Vultr API, and the known retired ones."""
     items = []
     regions = _get_regions()
-    for region in regions:
+    # without any region from the API, the stored ones have to be left unchanged
+    if not regions:
+        return items
+    # a region returned by the API again is not retired anymore
+    returned_ids = {region["id"] for region in regions}
+    retired_regions = [
+        region for region in _VULTR_RETIRED_REGIONS if region["id"] not in returned_ids
+    ]
+    for region in regions + retired_regions:
+        if region in retired_regions:
+            status = Status.RETIRED
+        else:
+            status = region_status_from_rules(
+                region["id"], _VULTR_REGION_RETIREMENT_RULES
+            )
         with sentry_capture_or_raise(vendor=vendor):
             location = _REGION_LOCATIONS.get(region["id"], {})
             items.append(
@@ -828,9 +851,7 @@ def inventory_regions(vendor):
                     "lat": location.get("lat"),
                     "founding_year": location.get("founding_year"),
                     "green_energy": location.get("green_energy"),
-                    "status": region_status_from_rules(
-                        region["id"], _VULTR_REGION_RETIREMENT_RULES
-                    ),
+                    "status": status,
                 }
             )
     return items

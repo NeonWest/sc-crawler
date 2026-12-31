@@ -1943,7 +1943,11 @@ def inventory_regions(vendor):
         # closed regions are still returned with a note in the name, e.g.
         # "China (Nanjing - Local Region) Closed Down"
         if "Closed Down" in region.get("LocalName", ""):
-            continue
+            status = Status.RETIRED
+        else:
+            status = region_status_from_rules(
+                region.get("RegionId"), _ALICLOUD_REGION_RETIREMENT_RULES
+            )
         with sentry_capture_or_raise(vendor=vendor):
             location = locations[region.get("RegionId")]
             items.append(
@@ -1965,9 +1969,7 @@ def inventory_regions(vendor):
                     # "Clean electricity accounted for 56.0% of the total electricity consumption at Alibaba Cloud's self-built data centers"
                     # https://www.alibabagroup.com/en-US/esg?spm=a3c0i.28208492.4078276800.1.3ee123b78lagGT
                     "green_energy": None,
-                    "status": region_status_from_rules(
-                        region.get("RegionId"), _ALICLOUD_REGION_RETIREMENT_RULES
-                    ),
+                    "status": status,
                 }
             )
     return items
